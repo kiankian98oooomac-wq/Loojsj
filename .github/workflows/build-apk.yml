@@ -2,11 +2,9 @@
 name: Build APK
 
 on:
-  workflow_dispatch:
   push:
-    branches:
-      - main
-      - master
+    branches: [main, master]
+  workflow_dispatch:
 
 jobs:
   build:
@@ -22,25 +20,40 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Find Android Project
+        id: project
+        shell: bash
+        run: |
+          FILE=$(find . -type f \( -name settings.gradle -o -name settings.gradle.kts \) -not -path '*/.gradle/*' -print -quit)
+
+          if [ -z "$FILE" ]; then
+            echo "ERROR: settings.gradle not found!"
+            echo "Upload the Android project files to GitHub."
+            exit 1
+          fi
+
+          DIR=$(dirname "$FILE")
+          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+          echo "Android project found at: $DIR"
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
       - name: Build APK
-        run: gradle assembleDebug --no-daemon --stacktrace
+        run: |
+          gradle -p "${{ steps.project.outputs.dir }}" assembleDebug --no-daemon --stacktrace
 
       - name: Verify APK
         run: |
-          APK="app/build/outputs/apk/debug/app-debug.apk"
-          test -f "$APK" || {
-            echo "APK NOT FOUND!"
-            exit 1
-          }
+          APK="${{ steps.project.outputs.dir }}/app/build/outputs/apk/debug/app-debug.apk"
+          test -f "$APK" || exit 1
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: AzadChat-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ steps.project.outputs.dir }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+          retention-days: 7
